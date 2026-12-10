@@ -1,4 +1,4 @@
-"""Optional FastAPI version of the same API used by the Cloudflare Worker."""
+"""FastAPI app for Render: the Edge TTS API plus the static SRT frontend."""
 import asyncio
 import json
 import logging

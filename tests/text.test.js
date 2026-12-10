@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVoiceParts, getLineInheritedSettings, splitDialogue, stripSrtMetadata } from '../public/text.js';
-import { prepareSegments } from '../worker/prepare.js';
 
 const voices = {
   piseth: { speed: 0.9, pitch: 1 },
@@ -35,10 +34,9 @@ test('SRT metadata wrapped in voice tags is still stripped and never spoken', ()
   assert.deepEqual(splitDialogue(srt), ['សួស្តី']);
   const parts = buildVoiceParts(srt, 'piseth', voices, tags);
   assert.deepEqual(parts.map(part => part.text), ['សួស្តី']);
-  assert.deepEqual(prepareSegments(parts).map(task => task.text), ['សួស្តី']);
 });
 
-test('alternating male/female tags on every cue produce one ordered task per cue', () => {
+test('alternating male/female tags on every cue produce one ordered part per cue', () => {
   let srt = '';
   for (let index = 1; index <= 124; index++) {
     const name = index % 2 ? 'sreymom' : 'piseth';
@@ -46,11 +44,7 @@ test('alternating male/female tags on every cue produce one ordered task per cue
   }
   const parts = buildVoiceParts(srt, 'piseth', voices, tags);
   assert.equal(parts.length, 124);
-  const tasks = prepareSegments(parts, true);
-  assert.equal(tasks.length, 124);
-  assert.deepEqual(tasks.slice(0, 4).map(task => task.voice), [
-    'km-KH-SreymomNeural', 'km-KH-PisethNeural', 'km-KH-SreymomNeural', 'km-KH-PisethNeural',
-  ]);
+  assert.deepEqual(parts.slice(0, 4).map(part => part.voiceName), ['sreymom', 'piseth', 'sreymom', 'piseth']);
 });
 
 test('only known voice tags are interpreted, defaults and single quotes work', () => {
@@ -98,14 +92,13 @@ test('only cue numbers, timestamps and non-spoken lines omit voice controls', as
   assert.deepEqual(lines.map((line, index) => !isSrtMetadata(lines, index) && hasSpokenText(line)), [false, false, true, true, false, false, false]);
 });
 
-test('selected line voices reach the Worker as ordered Khmer voices with their main settings', () => {
+test('selected line voices reach the API as ordered parts with their main settings', () => {
   const input = '1\n00:00:00,000 --> 00:00:02,000\nប្រុស\n\n2\n00:00:02,000 --> 00:00:04,000\nស្រី\n\n3\n00:00:04,000 --> 00:00:06,000\nប្រុសម្ដងទៀត';
   const parts = buildVoiceParts(input, 'piseth', voices, tags, new Map([[2, 'piseth'], [6, 'sreymom'], [10, 'piseth']]));
-  const tasks = prepareSegments(parts);
-  assert.deepEqual(tasks.map(({ text, voice, rate, pitch }) => [text, voice, rate, pitch]), [
-    ['ប្រុស', 'km-KH-PisethNeural', '-10%', '+20Hz'],
-    ['ស្រី', 'km-KH-SreymomNeural', '+0%', '+0Hz'],
-    ['ប្រុសម្ដងទៀត', 'km-KH-PisethNeural', '-10%', '+20Hz'],
+  assert.deepEqual(parts.map(({ text, voiceName, speed, pitch }) => [text, voiceName, speed, pitch]), [
+    ['ប្រុស', 'piseth', 0.9, 1],
+    ['ស្រី', 'sreymom', 1, 0],
+    ['ប្រុសម្ដងទៀត', 'piseth', 0.9, 1],
   ]);
 });
 
@@ -130,7 +123,6 @@ test('custom 1.0x line speed stays fixed when Auto Speed is enabled', () => {
   const settings = new Map([[1, { speed: 1, pitch: 0 }]]);
   const parts = buildVoiceParts(text, 'sreymom', voices, tags, undefined, settings, true);
   assert.deepEqual(parts.map(({ speed, autoSpeed }) => [speed, autoSpeed]), [[1, undefined], [1, false]]);
-  assert.deepEqual(prepareSegments(parts, true).map(({ rate }) => rate), ['+40%', '+0%']);
   // Without Auto Speed, equal adjacent settings can still be batched.
   assert.equal(buildVoiceParts(text, 'sreymom', voices, tags, undefined, settings, false).length, 1);
 });
